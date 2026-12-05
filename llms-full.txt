@@ -537,6 +537,314 @@ If you get `{"status":"not_ready"}` (HTTP 503), check write permissions on the `
 
 The database is a single SQLite file. Back it up by copying the file (with the app stopped, or via the in-app **Settings → Backup** export which produces a versioned JSON snapshot you can restore later).
 
+# Pair your phone
+Source: https://docs.privacytracker.privacykey.org/pair-your-phone
+
+Connect the privacytracker iPhone app to the privacytracker you run, on a Mac or a server, with a read-only pairing code.
+
+The privacytracker iPhone app is a read-only window onto the privacytracker you
+already run. It shows your app list, each app's privacy labels and history, and
+the feed of changes. It can't import apps, start a sync or change anything. Your
+Mac or server keeps doing that work, and the phone reads the result.
+
+You connect the two with a pairing code: a QR code you make in
+**Settings → Companion** and scan with the phone.
+
+> **Note**
+>
+> The iPhone app is in beta.
+
+## Before you start
+
+You need three things:
+
+- **privacytracker v0.3.0 or later**, running as the desktop app on a Mac or as
+  a server, for example in Docker. See [Installation](https://docs.privacytracker.privacykey.org/installation).
+- **Apps already imported.** The phone app won't finish pairing with a
+  privacytracker that tracks no apps. It asks you to import them first and
+  checks again when you return to it. See
+  [Import your first apps](https://docs.privacytracker.privacykey.org/quickstart#import-your-first-apps).
+- **The privacytracker iPhone app** on your phone.
+
+Pairing is under **Companion**, in the **Admin** group of the Settings sidebar.
+The section is controlled by `flag.settings.admin.companion`, which is on by
+default. If it's missing, see [Feature flags](https://docs.privacytracker.privacykey.org/develop/feature-flags).
+
+How you pair depends on where privacytracker runs. Follow
+[Pair with the Mac app](#pair-with-the-mac-app) or
+[Pair with Docker or a server](#pair-with-docker-or-a-server).
+
+## Pair with the Mac app
+
+The desktop app normally answers only the Mac it runs on, so a phone can't reach
+it. The **Allow phone connections** switch changes that for paired phones. It is
+off until you turn it on.
+
+**Step 1: Open Settings → Companion**
+
+In privacytracker on your Mac, open **Settings** and choose **Companion**.
+
+**Step 2: Switch on Allow phone connections**
+
+The line under the switch changes from "Off. Phones on your network can't
+reach this Mac." to "Listening for paired phones at" followed by an address,
+such as `https://192.168.1.20:47831`.
+
+If the Mac has more than one network address, an **Address in the pairing
+code** menu appears. Pick the address on the network your phone uses.
+
+**Step 3: Make a pairing code**
+
+Under **Pair a phone**, check **Name phones see**. It starts as your Mac's
+name, and it's the name the iPhone app shows for this privacytracker.
+
+Type a name for the phone in the **Phone name** field, which starts as
+"iPhone", then choose **Make a pairing code**. A QR code appears with the
+heading **Scan with the privacytracker iPhone app** and a countdown.
+
+**Step 4: Scan it with your phone**
+
+Open the app on your iPhone and scan the code, or point the Camera app at
+it. If you can't scan, **Copy pairing link** copies the same code as text,
+which the app also accepts.
+
+The first time, iOS asks whether privacytracker may use the camera and
+whether it may find devices on your local network. Allow the second one, or
+the app can't reach your Mac.
+
+**Step 5: Check that it worked**
+
+The heading changes to say the phone is paired, and the phone appears
+under **Paired phones**, marked **Paired**. Choose **Done** to close the
+code.
+
+### What the switch opens
+
+With **Allow phone connections** on, the desktop app opens a second listener
+beside its usual one:
+
+- **Port 47831, on your local network.** The usual listener still answers only
+  the Mac itself. The port is the same every time the app starts.
+- **Paired phones only.** Every request must carry a valid pairing token and be
+  one of the reads listed under
+  [What a paired phone can read](#what-a-paired-phone-can-read). This listener
+  serves no pages, no sign-in and no other route.
+- **Encrypted, with a certificate made on your Mac.** The connection uses TLS
+  with a self-signed certificate. privacytracker creates it the first time the
+  listener starts and keeps it in a `companion-tls` folder inside its data
+  folder. The certificate's SHA-256 fingerprint rides in the pairing code, and
+  the phone app accepts that certificate and no other.
+
+The switch is remembered. Leave it on and the listener starts again each time
+you open privacytracker. Switch it off and phones on your network can no longer
+reach the Mac.
+
+For the phone to connect, it must be on the same network as the Mac, the Mac
+must be awake, and privacytracker must be running.
+
+## Pair with Docker or a server
+
+A server has no **Allow phone connections** switch. The phone connects to the
+same address you open privacytracker at in a browser, so most of the work is
+making that address reachable from the phone.
+
+**Step 1: Give the phone an address it can reach**
+
+The stock `docker-compose.yml` publishes the port to the server itself only
+(`127.0.0.1:3000`), which a phone can't reach. Put privacytracker behind a
+reverse proxy that serves HTTPS, such as the Caddy example under
+[Behind a reverse proxy](https://docs.privacytracker.privacykey.org/installation#behind-a-reverse-proxy).
+
+**Step 2: Allow that address**
+
+The host name or IP address the phone uses must be listed in
+`PRIVACYTRACKER_ALLOWED_HOSTS`. privacytracker answers a request addressed
+to any other name with 400 `{"error":"Host not allowed"}`, before it looks
+at the token. The Caddy and Traefik examples add `PRIVACYTRACKER_HOST` to
+that list for you. See
+[Configuration → Network exposure](https://docs.privacytracker.privacykey.org/configuration#network-exposure).
+
+**Step 3: Make sure the phone trusts the certificate**
+
+A server's pairing code carries no certificate fingerprint, so the phone
+applies the normal iOS certificate checks. A certificate from a public
+certificate authority passes as it is.
+
+If you use the Caddy example with `tls internal`, the certificate comes from
+Caddy's own local certificate authority, which the phone doesn't know. Copy
+Caddy's root certificate out of the container, from the directory that holds
+the example's `compose.yaml`:
+
+```bash
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+```
+
+Install it on the phone, then turn on full trust for it in iOS
+**Settings → General → About → Certificate Trust Settings**.
+
+**Step 4: Make the code from the address the phone will use**
+
+On any computer, open privacytracker in a browser at that address, sign in,
+and go to **Settings → Companion**. Choose **Make a pairing code**.
+
+The code points at the address the page is open at. If you opened the page
+at `localhost`, a phone can't reach that address and the code is no use to
+it. The page warns you: "To pair a phone with a server, open privacytracker
+from the address the phone uses and make the code there."
+
+**Step 5: Scan it with your phone**
+
+Open the app on your iPhone and scan the code, or point the Camera app at
+it. The phone appears under **Paired phones**, marked **Paired**.
+
+Use HTTPS. The iPhone app turns down a pairing code with a plain `http://`
+address unless it's a private network address or a `.local` name, and without
+TLS the token crosses your network unencrypted. The Traefik example is HTTP
+only until you add your own TLS configuration.
+
+## What a paired phone can read
+
+A pairing is one read-only token, which the phone sends in the
+`X-PrivacyTracker-Companion-Token` header. It allows `GET` on a fixed list of
+routes and nothing else:
+
+| Route | What it returns |
+|---|---|
+| `/api/companion/status` | The pairing check: the instance's name and version, how many apps it tracks, and the name you gave this phone |
+| `/api/apps` | The app list |
+| `/api/apps/{id}/detail` | One app: its labels, its policy summary and its newest history |
+| `/api/apps/{id}/changelog` | Older history for one app |
+| `/api/apps/{id}/since-install` | What changed since you added the app |
+| `/api/apps/{id}/history-stats` | The trend figures shown under an app's timeline |
+| `/api/changelog` | The change feed across every app |
+| `/api/triage` | The dashboard's summary of risk counts, recent activity and apps to review |
+
+These are the same reads the web app's own pages make, so they carry what those
+pages need. The app list can include your verdicts and the ID of each device an
+app is on. An app's detail includes its AI policy summary, your privacy and
+accessibility profiles, and who you set privacytracker up for.
+
+Sent to any other route, or with any method but `GET`, the token is refused with
+403, whatever else is sent with it. A paired phone can't open settings, backups,
+exports or the device list, and it can't import, sync, delete or edit anything.
+
+### How long a code lasts
+
+- **A code that isn't used within 15 minutes stops working.** The countdown
+  shows the time left, then "This code expired. Make a new one." The row under
+  **Paired phones** reads **Code expired unused**.
+- **A pairing that has been used doesn't expire.** It lasts until you remove it.
+- **The code is the credential.** Anyone who scans or copies it gets the same
+  read access as your phone, until you remove the pairing. Don't share
+  screenshots of it.
+- **The code is shown once.** privacytracker stores only a SHA-256 hash of the
+  token, so it can't show a code again after you choose **Done**. Make a new
+  one.
+- **Up to 20 pairings exist at a time.** Codes that expired unused count until
+  you remove them.
+
+### Remove a phone
+
+**Paired phones** lists every pairing with its state, the date its code was made
+and when it was last used. To end one, choose **Remove** beside it, then
+**Remove** again to confirm. It stops working straight away: the phone's next
+request is refused with 401.
+
+Removing a pairing stops new reads. It doesn't erase what the phone has already
+read. The app keeps its last copy of each read so it has something to show when
+your privacytracker is out of reach.
+
+Each pairing and each removal is written to the
+[audit log](https://docs.privacytracker.privacykey.org/security#audit-log), as `companion.paired` and `companion.revoked`.
+
+### Backups and resets
+
+Backups leave pairings out. That covers the backup file you download in
+Settings and the automatic snapshots. Restoring a backup on the same install
+leaves its current pairings as they are, and restoring one on another install
+brings no pairings with it, so you pair again there.
+
+A plain copy of the data folder is different: it is the database itself, with
+its pairings.
+
+**Delete all data** in Settings ends every pairing.
+
+## Troubleshooting
+
+The phone app names most of these problems on its pairing screen. This is what
+to do about each.
+
+### The phone can't find the Mac or server
+
+On the phone, open iOS **Settings → Privacy & Security → Local Network** and
+make sure privacytracker is switched on. Without it, iOS blocks the app from
+every address on your local network.
+
+### The Mac doesn't answer
+
+Check that the Mac is awake, that privacytracker is open, and that the line
+under **Allow phone connections** reads "Listening for paired phones at" with an
+address. Check that the phone is on the same network.
+
+If that line reads "Couldn't start listening", the message after it says why.
+One cause is another program already using port 47831.
+
+The pairing code holds the Mac's address as it was when you made the code. If
+the Mac's address has changed since, remove the old pairing and make a new code.
+
+### The address is not allowed
+
+A server that answers 400 `{"error":"Host not allowed"}` doesn't have the
+phone's address in `PRIVACYTRACKER_ALLOWED_HOSTS`. Add the host name or IP
+address the phone uses, restart privacytracker, and try again.
+
+### The certificate is not trusted
+
+On a server, the phone doesn't trust the certificate authority behind the
+certificate. Use a certificate from a public certificate authority, or install
+your own authority's root certificate on the phone and turn on full trust for
+it, as in
+[Pair with Docker or a server](#pair-with-docker-or-a-server).
+
+With the Mac app, the phone accepts only the certificate named in its pairing
+code. If privacytracker's data folder was replaced or its `companion-tls` folder
+was deleted, the Mac has made a new certificate. Make a new pairing code.
+
+### The pairing no longer works
+
+A 401 "Companion token is not valid. Pair this phone again." means the pairing
+was removed, or its code went unused for 15 minutes. Make a new code in
+**Settings → Companion** and scan it.
+
+### The code points at localhost
+
+A code made while the page was open at `localhost` or `127.0.0.1` on a server
+points the phone at itself. Open privacytracker from the address the phone will
+use and make the code there.
+
+## What leaves the phone
+
+- **Requests to your privacytracker.** The app talks to the address in the
+  pairing code, with the token in a header. It has no accounts, no analytics and
+  no third-party code.
+- **App icons.** Icons load straight from Apple's image servers, as they do in
+  the web app, so Apple sees a request for each icon from your phone.
+- **Links you tap.** An app's App Store page or its privacy policy opens like
+  any other link.
+
+The token is kept in the phone's Keychain.
+
+## Related
+
+**[Installation](https://docs.privacytracker.privacykey.org/installation)**
+
+The desktop app, Homebrew and Docker install paths, and the reverse proxy
+examples.
+
+**[Security](https://docs.privacytracker.privacykey.org/security)**
+
+The host allowlist, the admin token and the audit log.
+
 # Configuration
 Source: https://docs.privacytracker.privacykey.org/configuration
 
